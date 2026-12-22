@@ -1,0 +1,28 @@
+name: Apps Craft (web)
+on: workflow_dispatch
+permissions: {contents: read, pages: write, id-token: write}
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    environment: github-pages
+    steps:
+      - env: {GH_TOKEN: "${{ github.token }}"}
+        run: |
+          rustup target add wasm32-unknown-unknown
+          curl -sL https://github.com/trunk-rs/trunk/releases/latest/download/trunk-x86_64-unknown-linux-gnu.tar.gz | tar xz
+          mkdir -p site tmp
+          for a in wordcraft deckcraft gridcraft filmcraft; do
+            mkdir -p site/$a
+            if gh release download -R storytold/$a -p "*-web-*.zip" -D tmp/$a 2>/dev/null; then
+              unzip -q tmp/$a/*.zip -d tmp/$a/x
+              cp -R "$(dirname "$(find tmp/$a/x -name index.html | head -1)")"/. site/$a/
+            else
+              git clone -q --depth 1 https://github.com/storytold/$a tmp/$a-src
+              (cd tmp/$a-src/apps/$a-web && $GITHUB_WORKSPACE/trunk build --release --public-url ./ --dist $GITHUB_WORKSPACE/site/$a) || echo "::warning::$a falhou"
+            fi
+            [ -f site/$a/index.html ] && (cd site/$a && find . -type f ! -name manifest.json | sed 's|^\./||' | python3 -c 'import sys,json;print(json.dumps(sorted(l.strip() for l in sys.stdin)))' > manifest.json)
+          done
+          ls site/*
+      - uses: actions/upload-pages-artifact@v3
+        with: {path: site}
+      - uses: actions/deploy-pages@v4
