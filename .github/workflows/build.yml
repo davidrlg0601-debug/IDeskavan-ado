@@ -1,0 +1,44 @@
+name: Build IPA
+on: [push, workflow_dispatch]
+jobs:
+  craft:
+    runs-on: ubuntu-latest
+    steps:
+      - env: {GH_TOKEN: "${{ github.token }}"}
+        run: |
+          rustup target add wasm32-unknown-unknown
+          curl -sL https://github.com/trunk-rs/trunk/releases/latest/download/trunk-x86_64-unknown-linux-gnu.tar.gz | tar xz
+          mkdir -p site tmp
+          for a in wordcraft deckcraft gridcraft filmcraft; do
+            mkdir -p site/$a
+            if gh release download -R storytold/$a -p "*-web-*.zip" -D tmp/$a 2>/dev/null; then
+              unzip -q tmp/$a/*.zip -d tmp/$a/x
+              cp -R "$(dirname "$(find tmp/$a/x -name index.html | head -1)")"/. site/$a/
+            else
+              git clone -q --depth 1 https://github.com/storytold/$a tmp/$a-src
+              (cd tmp/$a-src/apps/$a-web && $GITHUB_WORKSPACE/trunk build --release --public-url ./ --dist $GITHUB_WORKSPACE/site/$a) || echo "::warning::$a falhou"
+            fi
+          done
+          ls site/*
+      - uses: actions/upload-artifact@v4
+        with: {name: craft, path: site}
+  build:
+    needs: craft
+    if: ${{ !cancelled() }}
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {name: craft, path: Craft}
+        continue-on-error: true
+      - run: mkdir -p Craft && ls Craft
+      - run: brew install xcodegen && xcodegen generate
+      - run: >
+          xcodebuild -project Desk.xcodeproj -scheme Desk -configuration Release
+          -sdk iphoneos -derivedDataPath build
+          CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""
+      - run: |
+          mkdir Payload && cp -R build/Build/Products/Release-iphoneos/Desk.app Payload/
+          zip -qr Desk.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with: {name: Desk-ipa, path: Desk.ipa}
