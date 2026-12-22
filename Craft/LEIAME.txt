@@ -1,0 +1,1 @@
+As apps Craft são compiladas para aqui pelo GitHub Actions.
